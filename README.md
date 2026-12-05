@@ -1,373 +1,347 @@
-# Nexus — AI-Augmented Project Management Platform
+# Stratos
 
-> A full-stack, AI-native project management platform that unifies Kanban execution, implementation roadmaps, analytics, context-aware AI chat, an autonomous task-generation agent, and GitHub-integrated code intelligence — all powered by a shared retrieval-augmented memory over tasks, plans, and source code.
+Stratos is an AI-augmented project management platform that connects project planning, Kanban execution, contextual AI, implementation roadmaps, team collaboration, analytics, and GitHub repository intelligence in one workspace.
 
-Built with **Next.js 15 · TypeScript · Supabase · Drizzle · Qdrant · LangGraph**.
+**Stack:** Next.js 15, React 19, TypeScript, Tailwind CSS, Supabase, Drizzle ORM, PostgreSQL, Qdrant, Redis, BullMQ, LangGraph, and OpenAI-compatible AI providers.
 
----
+## Features
 
-## Table of Contents
+- **Project workspaces** with descriptions, technology stacks, architectural guidelines, members, and roles.
+- **Kanban boards** with drag-and-drop tasks, priorities, story points, tags, assignees, dependencies, and activity events.
+- **AI Architect** for converting requirements into structured task plans using a Planner, Critic, and Finalizer graph.
+- **Contextual AI chat** grounded by project tasks, implementation roadmap sections, and indexed repository code.
+- **Implementation roadmaps** with versioned plans, phase sections, inline editing, and regeneration.
+- **Project insights** for delivery metrics, distribution, burndown data, and AI-generated summaries.
+- **Team invitations** with role assignment, expiring tokens, email delivery, and claim-on-signup behavior.
+- **GitHub integration** for repository OAuth, full and incremental indexing, webhook processing, and commit-to-task matching.
+- **Realtime task updates** backed by Supabase Realtime.
+- **Background queues** for AI generation and GitHub indexing using Redis and BullMQ.
 
-- [Overview](#overview)
-- [Key Features](#key-features)
-- [Architecture](#architecture)
-- [Tech Stack](#tech-stack)
-- [Getting Started](#getting-started)
-- [Environment Variables](#environment-variables)
-- [Database & Migrations](#database--migrations)
-- [Project Structure](#project-structure)
-- [Available Scripts](#available-scripts)
-- [AI & RAG Design](#ai--rag-design)
-- [GitHub Integration](#github-integration)
-- [Roles & Permissions](#roles--permissions)
-- [Known Limitations](#known-limitations)
-- [Further Reading](#further-reading)
+## Routes
 
----
+### Public and authentication
 
-## Overview
-
-Modern software teams juggle three disconnected surfaces — an **issue tracker**, an **AI assistant**, and the **code repo**. Context never flows between them: AI assistants hallucinate task names, task generators produce duplicate work, and commits don't close tickets.
-
-**Nexus** fixes this by giving its chat, its task-generation agent, and its Kanban board a **single retrieval-augmented memory** spanning the project's tasks, implementation plan, and GitHub source code — and by letting the code repository **write back** into the board through webhook-driven commit-to-task matching.
-
----
-
-## Key Features
-
-| Module | Capabilities |
+| Route | Purpose |
 | --- | --- |
-| **Auth** | Supabase email/password, Google OAuth, invite-based onboarding |
-| **Projects & Dashboard** | Project CRUD, role-based access, 2-step create flow (metadata → roadmap) |
-| **Kanban Board** | Drag-and-drop with `@dnd-kit`, optimistic updates, task event log, realtime sync |
-| **AI Chat** | Multi-provider runtime, rate limiting, RAG context over board + roadmap + code |
-| **Architect Agent** | LangGraph state machine: **Planner → Critic → Finalizer** with Zod-validated output |
-| **Roadmap** | AI-generated or manual markdown plans, inline section edits, per-phase regeneration, version history |
-| **Insight Analytics** | Completion metrics, distribution charts, burndown, AI-generated PM narrative |
-| **Team Collaboration** | Email invites, 7-day token expiry, claim-on-signup, owner/admin/member roles |
-| **GitHub Integration** | OAuth repo connect, file indexing, webhook reindex, commit-to-task auto-close |
+| `/` | Landing page |
+| `/sign-in` | Sign in |
+| `/sign-up` | Create account |
+| `/auth/callback` | Supabase OAuth and email callback |
+| `/invite/[token]` | Accept a project invitation |
 
----
+### Platform
+
+| Route | Purpose |
+| --- | --- |
+| `/dashboard` | Project overview |
+| `/projects/[projectId]/board` | Kanban board |
+| `/projects/[projectId]/roadmap` | Implementation roadmap |
+| `/projects/[projectId]/chat` | Project-grounded AI chat |
+| `/projects/[projectId]/agent` | AI task generation |
+| `/projects/[projectId]/insight` | Analytics and insights |
+| `/projects/[projectId]/code` | GitHub repository integration |
+| `/projects/[projectId]/settings` | Project settings |
+
+### API
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/health` | Basic health check |
+| `GET /api/rag/backfill` | Sync project tasks into Qdrant |
+| `GET /api/auth/github/start` | Begin GitHub OAuth |
+| `GET /api/auth/github/callback` | Complete GitHub OAuth |
+| `POST /api/webhooks/github` | Receive signed GitHub webhook events |
 
 ## Architecture
 
-```
-┌──────────────────────────────────────────────────────────┐
-│  Client (Next.js App Router + Zustand stores)            │
-└──────────────────────────────────────────────────────────┘
-                         │ Server Actions
-                         ▼
-┌──────────────────────────────────────────────────────────┐
-│  Modules (src/modules/*)                                 │
-│  projects · kanban · chat · agent · roadmap · insight    │
-│  invites · github                                        │
-└──────────────────────────────────────────────────────────┘
+```text
+Browser
+  │
+  ├── Next.js App Router pages and server actions
+  │
+  ├── Supabase Auth and Realtime
+  │
+  ├── Drizzle ORM ── PostgreSQL
+  │
+  ├── Qdrant ── task, roadmap, and code embeddings
+  │
+  ├── Redis/BullMQ ── AI and GitHub workers
+  │
+  └── OpenAI-compatible chat ── OpenAI, Gemini, or Anthropic
                          │
-        ┌────────────────┼────────────────────┐
-        ▼                ▼                    ▼
-┌──────────────┐  ┌──────────────┐   ┌───────────────────┐
-│  Drizzle ORM │  │ AI Providers │   │  Qdrant Vector DB │
-│  Postgres    │  │ OpenAI/Gemini│   │  tasks · roadmap  │
-│  (Supabase)  │  │   Anthropic  │   │  · code_chunks    │
-└──────────────┘  └──────────────┘   └───────────────────┘
-        │
-        ▼
-┌──────────────────────┐       ┌─────────────────────────┐
-│ Supabase Realtime    │       │ GitHub OAuth + Webhook  │
-│ (tasks table)        │       │ (reindex + commit match)│
-└──────────────────────┘       └─────────────────────────┘
+                         └── GitHub OAuth, API, and webhooks
 ```
 
----
+The domain logic is organized under `src/modules/*`. Shared infrastructure lives in `src/core/*`, reusable client utilities in `src/lib/*`, and Zustand stores in `src/stores/*`.
 
-## Tech Stack
+## Prerequisites
 
-**Framework & Language**
-- Next.js 15 (App Router, Server Actions)
-- TypeScript (strict mode)
-- React 19
+- Node.js 20 or newer
+- npm
+- PostgreSQL database, preferably Supabase
+- Redis
+- Qdrant
+- Supabase project
+- An API key for at least one supported AI provider
 
-**UI & State**
-- Tailwind CSS 4, shadcn/ui, Radix primitives
-- Framer Motion (page transitions)
-- Zustand + persist middleware
-- Sonner (toasts), Recharts (analytics)
+Docker is optional for application dependencies, but it is the simplest way to run Redis and Qdrant locally.
 
-**Data & Storage**
-- PostgreSQL (Supabase)
-- Drizzle ORM + drizzle-kit migrations
-- Qdrant (vector DB, 3 collections)
+## Local Setup
 
-**AI Runtime**
-- OpenAI / Gemini / Anthropic (configurable via `AI_PROVIDER`)
-- `@langchain/langgraph` for agent state machine
-- Gemini `gemini-embedding-001` for embeddings (768-dim)
+### 1. Install dependencies
 
-**Integrations**
-- `@octokit/rest` for GitHub API
-- Nodemailer (SMTP) for invitation emails
-- Supabase SSR for auth, Supabase Realtime for live task sync
-
----
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js ≥ 20
-- PostgreSQL database (Supabase recommended)
-- Qdrant instance (local Docker or Qdrant Cloud)
-- At least one AI provider API key (OpenAI, Gemini, or Anthropic)
-- GitHub OAuth app (optional, required for GitHub integration)
-
-### Installation
-
-```bash
-# Clone and install dependencies
-git clone <repo-url>
-cd Project-Manager
+```powershell
+git clone https://github.com/Hiitesh-g3/Stratos.git
+cd Stratos
 npm install
-
-# Configure environment (see next section)
-cp .env.example .env   # then fill in values
-
-# Run migrations
-npm run db:migrate
-
-# Start dev server (or use start:all for full preflight)
-npm run dev
 ```
 
-Visit [http://localhost:3000](http://localhost:3000) to access the app.
+### 2. Start Redis and Qdrant
 
-### One-shot development startup
+Redis:
 
-`npm run start:all` runs a preflight script that:
-
-1. Loads `.env`
-2. Checks database connectivity, Qdrant reachability, and AI key presence
-3. Runs pending Drizzle migrations
-4. Starts `next dev`
-5. Calls `/api/rag/backfill` to sync task vectors into Qdrant
-
----
-
-## Environment Variables
-
-### Core (required)
-
-```env
-DATABASE_URL=postgresql://...
-NEXT_PUBLIC_SUPABASE_URL=https://xxx.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=...
+```powershell
+docker compose -f compose.redis.yml up -d
 ```
 
-### AI Provider
+Qdrant:
 
-Select a provider and fill the matching block:
-
-**OpenAI**
-```env
-AI_PROVIDER=openai
-OPENAI_API_KEY=sk-...
-OPENAI_CHAT_MODEL=gpt-4o-mini
-OPENAI_BASE_URL=https://api.openai.com/v1
+```powershell
+docker run --name nexus-qdrant -p 6333:6333 -v nexus-qdrant-data:/qdrant/storage qdrant/qdrant
 ```
 
-**Gemini (OpenAI-compatible endpoint)**
-```env
-AI_PROVIDER=gemini
-GEMINI_API_KEY=...
-GEMINI_CHAT_MODEL=gemini-2.0-flash
-GEMINI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
-```
+### 3. Configure environment variables
 
-**Anthropic**
-```env
-AI_PROVIDER=anthropic
-ANTHROPIC_API_KEY=sk-ant-...
-ANTHROPIC_CHAT_MODEL=claude-sonnet-4-6
-ANTHROPIC_BASE_URL=https://api.anthropic.com/v1
-```
-
-**Common AI tuning**
-```env
-AI_TIMEOUT_MS=30000
-AI_MAX_RETRIES=2
-CHAT_RATE_LIMIT_REQUESTS=20
-CHAT_RATE_LIMIT_WINDOW_MINUTES=1
-```
-
-### Vector DB (Qdrant)
+Create `.env` in the repository root.
 
 ```env
+# Database
+DATABASE_URL=postgresql://postgres:password@localhost:5432/postgres
+
+# Supabase
+NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+
+# Redis
+REDIS_URL=redis://127.0.0.1:6379
+
+# Qdrant
 QDRANT_URL=http://localhost:6333
 QDRANT_API_KEY=
 EMBEDDING_MODEL=gemini-embedding-001
 EMBEDDING_DIMENSIONS=768
-GEMINI_API_KEY=...   # also required for embeddings, even when AI_PROVIDER != gemini
+
+# Choose: openai, gemini, or anthropic
+AI_PROVIDER=openai
+AI_TIMEOUT_MS=30000
+AI_MAX_RETRIES=2
+
+# OpenAI
+OPENAI_API_KEY=
+OPENAI_CHAT_MODEL=gpt-4o-mini
+OPENAI_BASE_URL=https://api.openai.com/v1
+
+# Gemini
+GEMINI_API_KEY=
+GEMINI_CHAT_MODEL=gemini-2.0-flash
+GEMINI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+
+# Anthropic
+ANTHROPIC_API_KEY=
+ANTHROPIC_CHAT_MODEL=claude-3-5-sonnet-latest
+ANTHROPIC_BASE_URL=https://api.anthropic.com/v1
+
+# Optional rate limits
+CHAT_RATE_LIMIT_REQUESTS=20
+CHAT_RATE_LIMIT_WINDOW_MINUTES=1
+AI_PROVIDER_RATE_LIMIT_REQUESTS=30
+AI_PROVIDER_RATE_LIMIT_WINDOW_SECONDS=60
+ARCHITECT_RATE_LIMIT_REQUESTS=5
+ARCHITECT_RATE_LIMIT_WINDOW_SECONDS=300
 ```
 
-### GitHub Integration (optional)
+Gemini embeddings require `GEMINI_API_KEY` even if the chat provider is OpenAI or Anthropic.
+
+### 4. Run database migrations
+
+```powershell
+npm run db:migrate
+```
+
+To create migrations after changing `src/core/db/schema.ts`:
+
+```powershell
+npm run db:generate
+```
+
+Optional Drizzle Studio:
+
+```powershell
+npm run db:studio
+```
+
+### 5. Start the application
+
+Development server:
+
+```powershell
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000).
+
+For the preflight startup flow:
+
+```powershell
+npm run start:all
+```
+
+This command checks PostgreSQL, Qdrant, Redis, and AI configuration, applies migrations, starts both BullMQ workers, starts Next.js, and triggers the task RAG backfill.
+
+You can also start the services independently:
+
+```powershell
+npm run ai:worker
+npm run queue:worker
+npm run dev
+```
+
+## Supabase Configuration
+
+Configure Supabase Auth redirect URLs in the project dashboard:
+
+- `http://localhost:3000/auth/callback`
+- Any deployed `/auth/callback` URL
+
+Enable the authentication providers used by the application. The landing and sign-in flows use the Supabase server client and middleware session integration.
+
+Supabase Realtime is used for live updates to tasks. Ensure the relevant database table and Realtime settings are enabled in your Supabase project.
+
+## GitHub Integration
+
+To enable repository connection and webhooks:
 
 ```env
-GITHUB_CLIENT_ID=...
-GITHUB_CLIENT_SECRET=...
-GITHUB_OAUTH_REDIRECT_URL=   # optional override
-GITHUB_WEBHOOK_SECRET=...
-APP_BASE_URL=https://your-app.com
-NEXT_PUBLIC_APP_URL=https://your-app.com
+GITHUB_CLIENT_ID=your-github-oauth-client-id
+GITHUB_CLIENT_SECRET=your-github-oauth-client-secret
+GITHUB_OAUTH_REDIRECT_URL=http://localhost:3000/api/auth/github/callback
+GITHUB_WEBHOOK_SECRET=your-random-webhook-secret
+APP_BASE_URL=http://localhost:3000
+NEXT_PUBLIC_APP_URL=http://localhost:3000
 ```
 
-### Invite Email (optional — graceful fallback to link copy if absent)
+The GitHub OAuth callback stores repository connection data for the project. The GitHub settings UI can:
+
+- select and connect a repository;
+- create or update the webhook;
+- run a full repository index;
+- reindex changed files from push events;
+- generate commit-to-task matches and auto-close matches with confidence above 90%.
+
+For local webhook testing, expose port 3000 through a tunneling service and configure the public tunnel URL as the webhook target.
+
+## Email Invitations
+
+Invitation email is optional. Configure SMTP to send emails:
 
 ```env
 SMTP_HOST=smtp.example.com
-SMTP_USER=...
-SMTP_PASS=...
 SMTP_PORT=587
 SMTP_SECURE=false
-INVITE_EMAIL_FROM=noreply@yourdomain.com
+SMTP_USER=your-smtp-user
+SMTP_PASS=your-smtp-password
+INVITE_EMAIL_FROM=nexus@your-domain.com
+APP_BASE_URL=http://localhost:3000
 ```
 
----
+When SMTP is not configured, the application falls back to displaying and copying the invitation link.
 
-## Database & Migrations
+## RAG Design
 
-The schema lives in [src/core/db/schema.ts](src/core/db/schema.ts) and is version-controlled via Drizzle migrations in [drizzle/](drizzle/).
+Stratos uses three Qdrant collections:
 
-- **13 tables**: users, projects, project_members, project_invitations, tasks, task_events, chat_messages, chat_message_metrics, chat_rate_limits, agent_generations, implementation_plans, github_connections, github_indexed_files
-- **7 migrations** (0000 core → 0007 invitations)
+| Collection | Payload | Purpose |
+| --- | --- | --- |
+| `tasks` | project, status, priority | Task titles, descriptions, tags, and metadata |
+| `roadmap` | project, phase, section type, version | Implementation-plan sections |
+| `code_chunks` | project, filepath, language | Repository source chunks |
 
-```bash
-npm run db:generate   # generate a new migration from schema changes
-npm run db:migrate    # apply pending migrations
-npm run db:studio     # open Drizzle Studio GUI
+Task vectors are synchronized by `GET /api/rag/backfill`. AI chat retrieves relevant roadmap sections and code chunks, combines them with a board snapshot, and sends the grounded context to the selected chat provider.
+
+The Architect graph retrieves project tasks and repository context, generates tasks, asks a critic node to review them, optionally revises them, and returns Zod-validated output.
+
+## Database
+
+The schema is defined in [src/core/db/schema.ts](src/core/db/schema.ts). It includes project, membership, invitation, task, dependency, event, chat, roadmap, GitHub, queue status, and AI evaluation tables.
+
+Migrations are stored in [drizzle/](drizzle/) and managed with drizzle-kit.
+
+## Testing and Validation
+
+Run unit tests:
+
+```powershell
+npm test
 ```
 
----
+Run lint:
+
+```powershell
+npm run lint
+```
+
+Run the production build:
+
+```powershell
+npm run build
+```
+
+The test suite currently covers dependency graphs, queue helpers, GitHub chunking and file filtering, webhook verification, and Redis URL configuration.
 
 ## Project Structure
 
-```
+```text
 src/
-├── app/                        # Next.js App Router
-│   ├── (platform)/             # Protected routes (dashboard, projects/*)
-│   ├── sign-in · sign-up       # Auth pages
-│   ├── invite/[token]          # Public invite acceptance
-│   └── api/                    # Route handlers (health, rag, github, webhooks)
-├── modules/                    # Feature modules (actions + components + hooks)
-│   ├── projects · kanban
-│   ├── chat · agent · architect
-│   ├── roadmap · insight
-│   ├── invites · github
+├── app/                 Next.js routes and API handlers
+├── components/          Layout, shared, and UI components
 ├── core/
-│   ├── db/                     # Drizzle schema, client, query layer
-│   ├── auth/                   # Role helpers (hasRole, requireRole)
-│   └── ai/                     # Provider abstraction, chat, embeddings
-├── lib/                        # Supabase clients, utilities, realtime mappers
-└── stores/                     # Zustand stores (projects, tasks, chat, ui)
-drizzle/                        # SQL migrations + snapshots
-scripts/                        # start-all.mjs preflight script
+│   ├── ai/              Chat, provider, and embedding logic
+│   ├── auth/           Authentication and role helpers
+│   ├── db/             Drizzle schema and database queries
+│   ├── queue/          Redis and BullMQ queue helpers
+│   └── redis/          Redis-backed utilities
+├── lib/                 Supabase clients and shared hooks/utilities
+├── modules/             Feature domains and server actions
+└── stores/              Zustand application state
+scripts/
+├── ai-worker.ts         BullMQ AI worker
+├── github-worker.ts     BullMQ GitHub worker
+└── start-all.mjs        Development preflight and startup
+drizzle/                 SQL migrations and Drizzle metadata
 ```
-
----
 
 ## Available Scripts
 
 | Command | Description |
 | --- | --- |
-| `npm run dev` | Start Next.js dev server |
-| `npm run build` | Production build |
-| `npm run start` | Start production server |
+| `npm run dev` | Start the Next.js development server |
+| `npm run build` | Create a production build |
+| `npm run start` | Start the production server |
 | `npm run lint` | Run ESLint |
-| `npm run db:generate` | Generate Drizzle migration from schema |
-| `npm run db:migrate` | Apply pending migrations |
+| `npm test` | Run the Vitest suite |
+| `npm run db:generate` | Generate a Drizzle migration |
+| `npm run db:migrate` | Apply database migrations |
 | `npm run db:studio` | Open Drizzle Studio |
-| `npm run start:all` | Preflight + migrate + dev + RAG backfill |
+| `npm run ai:worker` | Start the AI BullMQ worker |
+| `npm run queue:worker` | Start the GitHub BullMQ worker |
+| `npm run start:all` | Run preflight checks and start all local processes |
 
----
+## Further Documentation
 
-## AI & RAG Design
-
-**Three Qdrant collections**, each with domain-specific payload indexes:
-
-| Collection | Payload indexes | Source |
-| --- | --- | --- |
-| `tasks` | `project_id`, `status`, `priority` | Task title + description + tags |
-| `roadmap` | `project_id`, `phase`, `section_type`, `version` | Parsed plan sections |
-| `code_chunks` | `project_id`, `filepath`, `language` | 150-line chunks with 20-line overlap |
-
-**Embeddings**: Gemini `gemini-embedding-001` via native `embedContent` endpoint (see [src/core/ai/embedding.ts](src/core/ai/embedding.ts)).
-
-**Chat context assembly** (per message):
-1. Full board snapshot (all tasks grouped by status)
-2. Top-k relevant roadmap sections
-3. Top-k relevant code chunks
-4. Injected into system prompt → OpenAI-compatible `/chat/completions`
-5. Response + telemetry persisted to `chat_message_metrics`
-
-**Architect Agent** ([src/modules/architect/graph.ts](src/modules/architect/graph.ts)):
-- Retrieves top-15 tasks, top-6 code chunks, active plan
-- Graph nodes: **Planner → Critic → (revision loop, max 2 iterations) → Finalizer**
-- Output strictly validated by Zod schema before persistence
-
----
-
-## GitHub Integration
-
-**OAuth flow**: `/api/auth/github/start` → GitHub authorize → `/api/auth/github/callback` → token saved in `github_connections`.
-
-**Indexing pipeline**:
-- Fetch repo tree from default branch
-- Filter files (allowlist + size/directory constraints)
-- Chunk line-wise (150 lines, 20 overlap)
-- Embed and upsert into `code_chunks` collection
-- Record per-file SHA in `github_indexed_files` for incremental sync
-
-**Webhook flow** (`POST /api/webhooks/github`):
-- HMAC SHA256 signature verification
-- Handle `push` events only
-- Heavy work deferred via Next.js `after()`:
-  - Reindex changed/added files
-  - Remove deleted files from vector + index tables
-  - Run **commit-to-task matcher**: sends commit message + changed files + open tasks to LLM, expects strict JSON `{taskIds: []}`, validates returned IDs against open task set before applying updates
-
----
-
-## Roles & Permissions
-
-**Role hierarchy**: `owner > admin > member`
-
-**Enforcement helpers** ([src/core/auth](src/core/auth)):
-- `getMembership(userId, projectId)`
-- `hasRole(actualRole, minimumRole)`
-- `requireRole(userId, projectId, minimumRole)`
-
-Enforced across projects, kanban, chat, agent, and invites actions. See [Known Limitations](#known-limitations) for current gaps.
-
----
-
-## Known Limitations
-
-- **Authorization gaps**: roadmap, insight, and github actions currently check only authentication, not membership/role. `getTaskEvents` lacks auth guard.
-- **Build policy**: `next.config.ts` ignores TypeScript and ESLint build errors.
-- **No profile module**: `src/modules/profile` and `/profile` route are empty.
-- **No automated tests**: test suite not yet in repository.
-- **Anthropic provider**: configurable in env mapping but marked not-ready in provider readiness logic.
-- **Realtime dedupe**: `tasks-store` `addTask` may receive both local optimistic insert and realtime INSERT for the same task without explicit dedupe.
-- **Auth callback fallback**: `/auth/callback` redirects failures to `/auth/auth-code-error`, which is not currently present in app routes.
-
----
-
-## Further Reading
-
-- [Project_details/implementation.md](Project_details/implementation.md) — full end-to-end technical reference
-- [Project_details/progress.md](Project_details/progress.md) — code-synced progress snapshot
-- [presentation.md](presentation.md) — 15-slide technical presentation
-
----
+- [Project_details/implementation.md](Project_details/implementation.md) — implementation reference
+- [Project_details/progress.md](Project_details/progress.md) — implementation progress
+- [Project_details/Nexus AI Project Management Roadmap.pdf](Project_details/Nexus%20AI%20Project%20Management%20Roadmap.pdf) — project roadmap
 
 ## License
 
-Private / internal project.
+No license file is currently included. Add a license before distributing or publishing this project.
